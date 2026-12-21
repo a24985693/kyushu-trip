@@ -97,7 +97,9 @@ async function load() {
   status('同步中…');
   try {
     const r = await pull();
-    if (!r) { if (db) return await push(); return lock('雲端還沒有行程資料，可以匯入之前的備份。', btn('import', '匯入 JSON', '', 'btn btn-primary')); }
+    if (!r) {
+      if (db) return await push();
+      return lock('雲端還沒有行程資料。可以建立新行程自己填，或匯入之前的備份。', btn('blank', '＋ 建立新行程', '', 'btn btn-primary') + ' ' + btn('import', '匯入 JSON')); }
     if (db) db = merge(base, db, r.data); else db = clone(r.data);
     base = r.data; dirty = !same(db, base); if (!day || day < db.startDate || day > db.endDate) day = today(); draft(); render();
     if (dirty) await push(); else status('✅ 已同步最新資料');
@@ -205,15 +207,16 @@ const F = { // [欄位, 標籤, 型別, 選項]
   checklist: () => ['準備項目', [['item', '項目*', 'wide'], ['who', '誰要準備', 'select', [['both', '兩人都要'], ...people()]]]],
   souvenirs: () => ['伴手禮', [['name', '商品名稱*', 'wide'], ['category', '分類', 'select', SOUV.map(c => [c, c])], ['price', '價格 (¥)', 'number'], ['shop', '哪裡買'], ['photo', '照片網址'], ['notes', '備註', 'area']]],
   login: () => ['登入', [['email', 'Email*', 'email'], ['password', '密碼*', 'password']]],
+  start: () => ['建立新行程', [['title', '旅程名稱*', 'wide'], ['subtitle', '副標題*', 'wide'], ['startDate', '出發日', 'date'], ['endDate', '回程日', 'date'], ['me', '我的稱呼*'], ['mate', '旅伴稱呼*'], ['rate', '匯率（1 日圓 = NT$）*', 'rate']]],
   settings: () => ['設定', [['me', '我的稱呼*'], ['mate', '旅伴稱呼*'], ['title', '旅程名稱*'], ['subtitle', '副標題*'], ['rate', '匯率（1 日圓 = NT$）*', 'rate']]]
 };
 function open(list, row, isNew) {
   const [name, fields] = F[list](); editing = { list, row, isNew };
-  $('modal-title').textContent = list === 'settings' || list === 'login' ? name : (isNew ? '新增' : '編輯') + name;
+  $('modal-title').textContent = list === 'settings' || list === 'login' || list === 'start' ? name : (isNew ? '新增' : '編輯') + name;
   $('form').innerHTML = (list === 'login' ? '<p style="font-size:.87rem;color:var(--text-muted);margin-bottom:12px">使用申請 ' + API_PATH + ' 的六角學院帳號登入。密碼不會存在瀏覽器裡。</p>' : '') + `<div class="form-grid">${fields.map(([k, l, t, o]) => {
     const v = esc(row[k] ?? ''), at = `id="f-${k}" name="${k}" class="form-control" ${l.endsWith('*') ? 'required' : ''}`;
     return `<div class="form-group ${['area', 'wide', 'password', 'email'].includes(t) ? 'full' : ''}"><label for="f-${k}">${l.replace('*', '')}</label>${t === 'select' ? `<select ${at}>${o.map(([a, b]) => `<option value="${esc(a)}" ${a === row[k] ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>` : t === 'area' ? `<textarea ${at} rows="3">${v}</textarea>` : `<input ${at} value="${v}" ${t === 'number' ? 'type="number" min="0" step="1"' : t === 'rate' ? 'type="number" min="0.01" step="any"' : t === 'date' ? 'type="date" required' : t === 'password' ? 'type="password" autocomplete="current-password"' : t === 'email' ? 'type="email" autocomplete="username"' : 'type="text"'}>`}</div>`; }).join('')}</div>
-  <div class="modal-footer">${list === 'settings' ? btn('logout', '登出') : list === 'login' || isNew || list === 'flights' ? '' : btn('remove', '刪除')}${btn('close', '取消')}<button class="btn btn-primary">${list === 'login' ? '登入' : '儲存'}</button></div>`;
+  <div class="modal-footer">${list === 'settings' ? btn('logout', '登出') : list === 'login' || list === 'start' || isNew || list === 'flights' ? '' : btn('remove', '刪除')}${btn('close', '取消')}<button class="btn btn-primary">${list === 'login' ? '登入' : '儲存'}</button></div>`;
   $('modal').classList.add('open'); $('form').querySelector('input,select').focus();
 }
 const close = () => { $('modal').classList.remove('open'); editing = null; };
@@ -227,6 +230,12 @@ $('form').addEventListener('submit', async e => {
   }
   for (const [k, , t] of F[list]()[1]) if (t === 'number' || t === 'rate') v[k] = +v[k] || 0; else v[k] = v[k].trim();
   if (list === 'hotels' && v.checkOut <= v.checkIn) return toast('退房日要晚於入住日');
+  if (list === 'start') {
+    if (v.endDate < v.startDate) return toast('回程日不能早於出發日');
+    const { me, mate, ...t } = v;
+    db = { ...t, people: { me, mate }, flights: [['去程', 'f-out'], ['回程', 'f-back']].map(([dir, id]) => ({ id, dir, number: '班次待補', from: '', to: '', dep: '', arr: '', total: 0, notes: '' })), hotels: [], events: [], pool: [], checklist: [], souvenirs: [] };
+    base = clone(db); day = db.startDate; close(); changed(); toast('行程已建立'); return;
+  }
   if (list === 'settings') {
     const n = { ...db, title: v.title, subtitle: v.subtitle, rate: v.rate, people: { me: v.me, mate: v.mate } }, diff = !same(n, db); db = n; close();
     if (diff) changed(); return;
@@ -245,13 +254,14 @@ document.addEventListener('pointerup', e => { downOutside = downOutside && docum
 document.addEventListener('click', async e => {
   if (e.target === $('modal')) { if (downOutside) close(); return; }
   const b = e.target.closest('button'); if (!b) return;
-  if (!db && !['login', 'logout', 'close', 'import', 'retry'].includes(b.dataset.act) && b.type !== 'submit') return;
+  if (!db && !['login', 'logout', 'close', 'import', 'retry', 'blank'].includes(b.dataset.act) && b.type !== 'submit') return;
   if (b.dataset.tab) { tab = b.dataset.tab; render(); return scrollTo(0, 0); }
   const { act, list, id } = b.dataset;
   if (act === 'close') close();
   if (act === 'settings') open('settings', { me: db.people.me, mate: db.people.mate, title: db.title, subtitle: db.subtitle, rate: db.rate });
   if (act === 'login') open('login', {});
   if (act === 'retry') load();
+  if (act === 'blank') open('start', { title: '福岡雙人之旅', subtitle: '福岡・九州', me: '我', mate: '男友', rate: 0.21 }, true);
   if (act === 'logout') {
     if (dirty && !confirm('還有修改沒同步，登出後會遺失。確定登出？')) return;
     clearTimeout(timer); ls.del('kyushu-trip-session'); ls.del('kyushu-trip-draft'); dirty = false; close(); load();
