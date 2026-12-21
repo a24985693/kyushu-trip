@@ -5,7 +5,8 @@ const API = 'https://vue3-course-api.hexschool.io/v2';
 const TAG = 'kyushu-trip-data';
 const LISTS = ['flights', 'hotels', 'events', 'pool', 'checklist', 'souvenirs'];
 const CATS = { sightseeing: '📍 景點', food: '🍴 美食', shopping: '🛍️ 購物', transport: '🚄 交通', hotel: '🏨 住宿', other: '✨ 其他' };
-const AREAS = ['博多', '天神・中洲', '太宰府・柳川', '糸島', '北九州・門司港', '由布院・別府'];
+const AREAS = ['福岡', '久留米', '熊本', '福岡美食', '熊本美食', '其他'];
+const OLD = { '博多': '福岡', '天神・中洲': '福岡', '太宰府・柳川': '福岡', '糸島': '福岡', '北九州・門司港': '福岡', '由布院・別府': '其他' }; // 舊分類 → 新分類
 const SOUV = ['超商', '藥品', '美妝', '零食', '服飾', '其他'];
 let db, base = null, sha = null, dirty = false, saving = false, timer, tab = 'dashboard', day, area = 0, souv = '全部', editing = null;
 
@@ -25,7 +26,7 @@ const start = t => { const m = /(\d{1,2}):(\d{2})/.exec(t || ''); return m ? m[1
 const order = e => { const t = start(e.time); return t === 9999 && e.first ? -1 : t; };
 const days = () => Array.from({ length: gap(db.startDate, db.endDate) + 1 }, (_, i) => new Date(Date.parse(db.startDate) + i * 864e5).toISOString().slice(0, 10));
 const onDay = d => db.events.filter(e => e.day === d).sort((a, b) => order(a) - order(b));
-const areas = () => db.pool.some(p => !AREAS.includes(p.area)) ? [...AREAS, '其他'] : AREAS;
+const areas = () => AREAS;
 const btn = (act, text, data = '', cls = 'btn btn-outline') => `<button type="button" class="${cls}" data-act="${act}" ${data}>${text}</button>`;
 const edit = (list, id) => `<button type="button" class="action-btn edit" data-act="edit" data-list="${list}" data-id="${esc(id)}" aria-label="編輯" title="編輯">✎</button>`;
 
@@ -81,6 +82,19 @@ function merge(b, mine, theirs) {
   }
   return out;
 }
+// 候選池整理：舊分類換成新分類；航班與入退房自動放進「其他」，跟著航班、住宿資料更新
+function tidy() {
+  if (!db) return;
+  db = clone(db);
+  for (const p of db.pool) if (OLD[p.area]) p.area = p.category === 'food' ? (OLD[p.area] === '其他' ? '其他' : '福岡美食') : OLD[p.area];
+  const auto = [
+    ...db.flights.map(f => ({ id: 'auto-' + f.id, title: `${f.dir}航班：${f.number}`, category: 'transport', location: f.from, day: (/\d{4}\/\d{2}\/\d{2}/.exec(f.dep)?.[0] || '').replaceAll('/', '-'), desc: `${f.from} ${f.dep} → ${f.to} ${f.arr}` })),
+    ...db.hotels.flatMap(h => [['in', '入住', h.checkIn], ['out', '退房', h.checkOut]].map(([k, t, d]) => ({ id: `auto-${k}-${h.id}`, title: `${t}：${h.area}・${h.name}`, category: 'hotel', location: h.address || h.name, day: d, desc: `${md(d)} ${t}` })))
+  ];
+  const keep = new Set(auto.map(a => a.id));
+  db.pool = db.pool.filter(p => !p.id.startsWith('auto-') || keep.has(p.id));
+  for (const a of auto) { const p = db.pool.find(x => x.id === a.id); if (p) Object.assign(p, a); else db.pool.push({ ...a, area: '其他', cost: 0, photo: '' }); }
+}
 const draft = () => ls.set('kyushu-trip-draft', JSON.stringify({ db, base }));
 function lock(message, action = btn('login', '🔑 登入', '', 'btn btn-primary')) { // 沒有資料可顯示時的畫面
   document.body.classList.add('locked');
@@ -101,7 +115,7 @@ async function load() {
       if (db) return await push();
       return lock('雲端還沒有行程資料。可以建立新行程自己填，或匯入之前的備份。', btn('blank', '＋ 建立新行程', '', 'btn btn-primary') + ' ' + btn('import', '匯入 JSON')); }
     if (db) db = merge(base, db, r.data); else db = clone(r.data);
-    base = r.data; dirty = !same(db, base); if (!day || day < db.startDate || day > db.endDate) day = today(); draft(); render();
+    base = r.data; tidy(); dirty = !same(db, base); if (!day || day < db.startDate || day > db.endDate) day = today(); draft(); render();
     if (dirty) await push(); else status('✅ 已同步最新資料');
   } catch (e) { oops(e); }
 }
@@ -112,7 +126,7 @@ function oops(e) {
   render(); status(`❌ 同步失敗（${e.message}），修改仍保留在這個瀏覽器`, true);
 }
 function changed() {
-  dirty = true; draft();
+  tidy(); dirty = true; draft();
   if (!session()) return oops(fail('登入已過期，請重新登入', true));
   render();
   status('同步中…'); clearTimeout(timer); timer = setTimeout(push, 1000);
@@ -273,7 +287,7 @@ document.addEventListener('click', async e => {
   if (act === 'edit') open(list, db[list].find(x => x.id === id));
   if (act === 'remove') { const { list: l, row } = editing; db[l] = db[l].filter(x => x.id !== row.id); close(); changed(); toast('已刪除'); }
   if (act === 'drop') { const p = db.pool.find(x => x.id === id); if (p && confirm(`確定刪除候選「${p.title}」？已排入的行程會保留。`)) { db.pool = db.pool.filter(x => x.id !== id); changed(); toast('已刪除'); } }
-  if (act === 'plan') { const p = db.pool.find(x => x.id === id), H = [...db.hotels].sort((a, b) => a.checkIn.localeCompare(b.checkIn)), h = H.find(x => x.area === p.area) || H[0]; open('events', { ...DEF.events(), title: p.title, category: p.category, cost: p.cost, location: p.location, desc: p.desc, photo: p.photo, poolId: p.id, day: h ? h.checkIn : day }, true); }
+  if (act === 'plan') { const p = db.pool.find(x => x.id === id), H = [...db.hotels].sort((a, b) => a.checkIn.localeCompare(b.checkIn)), h = H.find(x => x.area === p.area) || H[0], d = p.day >= db.startDate && p.day <= db.endDate ? p.day : h ? h.checkIn : day; open('events', { ...DEF.events(), title: p.title, category: p.category, cost: p.cost, location: p.location, desc: p.desc, photo: p.photo, poolId: p.id, day: d }, true); }
   if (act === 'want') { const s = db.souvenirs.find(x => x.id === id); s[b.dataset.p] = !s[b.dataset.p]; changed(); }
   if (act === 'copy') { try { await navigator.clipboard.writeText(b.dataset.text); toast('已複製'); } catch { toast('複製失敗，請長按文字手動複製'); } }
   if (act === 'export') { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' })); a.download = 'kyushu-trip-backup.json'; a.click(); }
