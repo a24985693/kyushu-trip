@@ -83,6 +83,11 @@ function merge(b, mine, theirs) {
   return out;
 }
 // 候選池整理：舊分類換成新分類；航班與入退房自動放進「其他」，跟著航班、住宿資料更新
+// 候選改了哪些欄位，已排入日程的同一項就跟著改哪些；時間、預約狀態等日程自己的欄位不動
+function follow(old, now) {
+  const ks = ['title', 'category', 'cost', 'location', 'desc', 'photo', ...(now.id.startsWith('auto-') ? ['day'] : [])].filter(k => !same(old[k] ?? '', now[k] ?? ''));
+  if (ks.length) db.events = db.events.map(e => e.poolId === now.id ? { ...e, ...Object.fromEntries(ks.map(k => [k, now[k]])) } : e);
+}
 function tidy() {
   if (!db) return;
   db = clone(db);
@@ -93,7 +98,7 @@ function tidy() {
   ];
   const keep = new Set(auto.map(a => a.id));
   db.pool = db.pool.filter(p => !p.id.startsWith('auto-') || keep.has(p.id));
-  for (const a of auto) { const p = db.pool.find(x => x.id === a.id); if (p) Object.assign(p, a); else db.pool.push({ ...a, area: '其他', cost: 0, photo: '' }); }
+  for (const a of auto) { const p = db.pool.find(x => x.id === a.id); if (p) { const old = { ...p }; Object.assign(p, a); follow(old, p); } else db.pool.push({ ...a, area: '其他', cost: 0, photo: '' }); }
 }
 const draft = () => ls.set('kyushu-trip-draft', JSON.stringify({ db, base }));
 function lock(message, action = btn('login', '🔑 登入', '', 'btn btn-primary')) { // 沒有資料可顯示時的畫面
@@ -255,7 +260,7 @@ $('form').addEventListener('submit', async e => {
     if (diff) changed(); return;
   }
   if (isNew) db[list].push({ id: `${list}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...row, ...v });
-  else { const i = db[list].findIndex(x => x.id === row.id); if (i < 0) db[list].push({ ...row, ...v }); else db[list][i] = { ...db[list][i], ...v }; }
+  else { const i = db[list].findIndex(x => x.id === row.id); if (i < 0) db[list].push({ ...row, ...v }); else { const old = db[list][i]; db[list][i] = { ...old, ...v }; if (list === 'pool') follow(old, db[list][i]); } }
   if (list === 'events') day = v.day;
   close(); changed();
 });
