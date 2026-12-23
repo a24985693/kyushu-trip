@@ -8,7 +8,7 @@ const CATS = { sightseeing: '📍 景點', food: '🍴 美食', shopping: '🛍�
 const AREAS = ['福岡', '久留米', '熊本', '福岡美食', '熊本美食', '其他'];
 const OLD = { '博多': '福岡', '天神・中洲': '福岡', '太宰府・柳川': '福岡', '糸島': '福岡', '北九州・門司港': '福岡', '由布院・別府': '其他' }; // 舊分類 → 新分類
 const SOUV = ['超商', '藥品', '美妝', '零食', '服飾', '其他'];
-let db, base = null, sha = null, dirty = false, saving = false, timer, tab = 'dashboard', day, area = 0, souv = '全部', editing = null;
+let db, base = null, sha = null, dirty = false, saving = false, timer, tab = 'dashboard', day, area = 0, souv = '全部', detail = '', editing = null;
 
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -159,6 +159,24 @@ function budget() {
   return { pre, act, me: gift('me'), mate: gift('mate') };
 }
 const jpy = n => '¥ ' + num(n / db.rate);
+// 金額明細：點開預算卡片時顯示
+function detailPanel(P, B) {
+  const row = (t, twd, yen = twd / db.rate) => `<div class="budget-detail-item"><span class="item-label">${t}</span><span class="item-cost-jpy">¥ ${num(yen)}</span><span class="item-cost-twd">NT$ ${num(twd)}</span></div>`;
+  const memo = (t, m) => `<div class="budget-detail-item"><span class="item-label">${t}</span><span class="item-memo">${m}</span></div>`;
+  const sec = (t, n, body) => `<div class="budget-detail-section"><div class="budget-detail-section-header"><span>${t}</span><span>NT$ ${num(n)}</span></div><div class="budget-detail-section-body">${body}</div></div>`;
+  const total = (l, f) => l.reduce((x, y) => x + (+y[f] || 0), 0), none = t => `<div class="budget-detail-empty">${t}</div>`;
+  const V = {
+    pre: () => ['機票＋住宿明細（單人）', sec('✈️ 機票', total(db.flights, 'total') / 2, db.flights.map(f => { const t = `${esc(f.dir)}・${esc(f.number)}`; return +f.total ? row(`${t}<small>雙人 NT$ ${num(f.total)}</small>`, f.total / 2) : memo(t, total(db.flights, 'total') ? '含在來回票價' : '金額待補'); }).join(''))
+      + sec('🏨 住宿', total(db.hotels, 'total') / 2, [...db.hotels].sort((a, b) => a.checkIn.localeCompare(b.checkIn)).map(h => { const t = `${esc(h.area)}・${esc(h.name)}`, d = `${md(h.checkIn)}–${md(h.checkOut)}，${gap(h.checkIn, h.checkOut)} 晚`; return +h.total ? row(`${t}<small>${d}・雙人 NT$ ${num(h.total)}</small>`, h.total / 2) : memo(`${t}<small>${d}</small>`, '金額待補'); }).join('') || none('還沒有住宿'))],
+    act: () => { const D = [...new Set(db.events.filter(e => +e.cost).map(e => e.day))].sort(), n = db.events.filter(e => !+e.cost).length;
+      return ['行程費用明細（單人）', (D.map(d => { const l = onDay(d).filter(e => +e.cost); return sec(`Day ${gap(db.startDate, d) + 1}・${md(d)}`, total(l, 'cost') * db.rate, l.map(e => row(`${(CATS[e.category] || CATS.other).split(' ')[0]} ${esc(e.title)}`, e.cost * db.rate, e.cost)).join('')); }).join('') || none('日程裡還沒有填花費的項目')) + (n ? `<p class="budget-detail-note">另有 ${n} 個行程沒有填花費，沒有算進來。</p>` : '')]; },
+    gift: () => ['伴手禮明細', ['me', 'mate'].map(p => { const l = db.souvenirs.filter(x => x[p]); return sec(P[p], B[p], l.map(x => +x.price ? row(esc(x.name), x.price * db.rate, x.price) : memo(esc(x.name), '金額待補')).join('') || none('還沒有勾選要買的')); }).join('')],
+    all: () => ['預計總費用明細', ['me', 'mate'].map(p => sec(P[p], B.pre + B.act + B[p], row('機票', total(db.flights, 'total') / 2) + row('住宿', total(db.hotels, 'total') / 2) + row('行程費用', B.act) + row('伴手禮', B[p]))).join('')]
+  };
+  if (!V[detail]) return '';
+  const [t, body] = V[detail]();
+  return `<div class="budget-detail-panel after-${detail}" id="budget-detail"><div class="budget-detail-header"><h4>${t}</h4>${btn('detail', '收合', `data-k="${detail}"`)}</div><div class="budget-detail-content">${body}</div></div>`;
+}
 
 /* ---------- 畫面 ---------- */
 function render() {
@@ -196,9 +214,10 @@ function render() {
 
   // 清單與預算
   const two = f => `<div class="budget-person-total">${['me', 'mate'].map(p => `<div class="budget-person-total-row"><span class="budget-person-name">${P[p]}</span><strong>NT$ ${num(f(p))}</strong><small>${jpy(f(p))}</small></div>`).join('')}</div>`;
-  const one = (t, n) => `<div class="budget-badge"><div class="budget-badge-label">${t}</div><div class="budget-badge-value">NT$ ${num(n)}</div><div class="budget-badge-jpy">${jpy(n)}</div></div>`;
+  const card = (k, t, body, cls = '') => `<button type="button" class="budget-badge clickable ${cls} ${detail === k ? 'active' : ''}" data-act="detail" data-k="${k}" aria-expanded="${detail === k}"><div class="budget-badge-label">${t}</div>${body}<div class="budget-more">${detail === k ? '收合明細 ▴' : '看明細 ▾'}</div></button>`;
+  const one = n => `<div class="budget-badge-value">NT$ ${num(n)}</div><div class="budget-badge-jpy">${jpy(n)}</div>`;
   const col = (p, title) => { const l = db.checklist.filter(c => c.who === 'both' || c.who === p), n = l.filter(c => c.done).length; return `<div class="checklist-card card"><div class="card-header"><h3 class="card-title">${title}</h3>${btn('add', '＋', `data-list="checklist" data-who="${p}" aria-label="新增準備項目"`)}</div><div class="checklist-progress-container"><span style="font-size:.85rem;font-weight:600">進度：${n} / ${l.length}</span><div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${l.length ? n / l.length * 100 : 0}%"></div></div></div><div class="checklist-list">${l.map(checkRow).join('')}</div></div>`; };
-  $('checklist').innerHTML = `<div class="budget-grid">${one('機票＋住宿（單人）' + ([...db.flights, ...db.hotels].some(x => !+x.total) ? '・有價格待補' : ''), B.pre)}${one('行程費用（單人）', B.act)}<div class="budget-badge"><div class="budget-badge-label">伴手禮費用</div>${two(p => B[p])}</div><div class="budget-badge total-badge"><div class="budget-badge-label">預計總費用</div>${two(p => B.pre + B.act + B[p])}</div></div><p class="budget-exchange-note">匯率以 1 JPY ≈ NT$ ${db.rate} 估算，登入後可在「設定」裡修改。</p>
+  $('checklist').innerHTML = `<div class="budget-grid">${card('pre', '機票＋住宿（單人）' + (!db.flights.some(x => +x.total) || db.hotels.some(x => !+x.total) ? '・有價格待補' : ''), one(B.pre))}${card('act', '行程費用（單人）', one(B.act))}${card('gift', '伴手禮費用', two(p => B[p]))}${card('all', '預計總費用', two(p => B.pre + B.act + B[p]), 'total-badge')}${detailPanel(P, B)}</div><p class="budget-exchange-note">匯率以 1 JPY ≈ NT$ ${db.rate} 估算，登入後可在「設定」裡修改。</p>
   <div class="checklist-layout"><div>${col('me', `📌 共通準備與${P.me}的項目`)}</div><div>${col('mate', `📌 共通準備與${P.mate}的項目`)}<div class="card sync-card"><h4 style="margin-bottom:8px">💾 資料備份</h4><p style="font-size:.85rem;margin-bottom:15px">資料存在六角學院課程 API，沒有歷史版本。建議偶爾按「匯出 JSON」備份。</p><div class="sync-buttons">${btn('export', '匯出 JSON')}${btn('import', '匯入 JSON')}</div></div></div></div>`;
 
   // 伴手禮
@@ -287,6 +306,7 @@ document.addEventListener('click', async e => {
   }
   if (act === 'day') { const jump = tab !== 'itinerary'; day = b.dataset.day; tab = 'itinerary'; const x = document.querySelector('.days-sidebar')?.scrollLeft; render(); if (!jump) document.querySelector('.days-sidebar').scrollLeft = x; else scrollTo(0, 0); }
   if (act === 'area') { area = +b.dataset.i; render(); }
+  if (act === 'detail') { detail = detail === b.dataset.k ? '' : b.dataset.k; render(); (detail ? $('budget-detail') : document.querySelector('.budget-grid')).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   if (act === 'souv') { souv = b.dataset.c; render(); }
   if (act === 'add') open(list, DEF[list](b), true);
   if (act === 'edit') open(list, db[list].find(x => x.id === id));
