@@ -86,7 +86,7 @@ function merge(b, mine, theirs) {
 // 候選改了哪些欄位，已排入日程的同一項就跟著改哪些；時間、預約狀態等日程自己的欄位不動
 function follow(old, now) {
   const ks = ['title', 'category', 'cost', 'location', 'desc', 'photo', ...(now.id.startsWith('auto-') ? ['day'] : [])].filter(k => !same(old[k] ?? '', now[k] ?? ''));
-  if (ks.length) db.events = db.events.map(e => e.poolId === now.id ? { ...e, ...Object.fromEntries(ks.map(k => [k, now[k]])) } : e);
+  if (ks.length) db.events = db.events.map(e => e.poolId === now.id ? { ...e, ...Object.fromEntries(ks.map(k => [k, k === 'desc' && old.desc && e.desc?.includes(old.desc) ? e.desc.replace(old.desc, () => now.desc) : now[k]])) } : e);
 }
 function tidy() {
   if (!db) return;
