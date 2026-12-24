@@ -84,9 +84,22 @@ function merge(b, mine, theirs) {
 }
 // 候選池整理：舊分類換成新分類；航班與入退房自動放進「其他」，跟著航班、住宿資料更新
 // 候選改了哪些欄位，已排入日程的同一項就跟著改哪些；時間、預約狀態等日程自己的欄位不動
-function follow(old, now) {
+function follow(old, now, skip) {
   const ks = ['title', 'category', 'cost', 'location', 'desc', 'photo', ...(now.id.startsWith('auto-') ? ['day'] : [])].filter(k => !same(old[k] ?? '', now[k] ?? ''));
-  if (ks.length) db.events = db.events.map(e => e.poolId === now.id ? { ...e, ...Object.fromEntries(ks.map(k => [k, k === 'desc' && old.desc && e.desc?.includes(old.desc) ? e.desc.replace(old.desc, () => now.desc) : now[k]])) } : e);
+  if (ks.length) db.events = db.events.map(e => e.poolId === now.id && e.id !== skip ? { ...e, ...Object.fromEntries(ks.map(k => [k, k === 'desc' && old.desc && e.desc?.includes(old.desc) ? e.desc.replace(old.desc, () => now.desc) : now[k]])) } : e);
+}
+// 反過來：在日程改了內容，候選池的同一項也跟著改（航班、入退房由總覽自動產生，不在此列）
+function back(old, now) {
+  const i = db.pool.findIndex(p => p.id === now.poolId), p = db.pool[i];
+  if (!p || p.id.startsWith('auto-')) return;
+  const n = { ...p };
+  for (const k of ['title', 'category', 'cost', 'location', 'photo']) if (!same(old[k] ?? '', now[k] ?? '')) n[k] = now[k];
+  const a = old.desc || '', b = now.desc || '', c = p.desc || '';
+  if (a !== b) { // 日程說明前面的交通備註只屬於日程，不帶進候選池
+    const memo = c && a.endsWith(c) ? a.slice(0, a.length - c.length) : '';
+    if (!memo) n.desc = b; else if (b.startsWith(memo)) n.desc = b.slice(memo.length); else if (!b.endsWith(c)) n.desc = b;
+  }
+  if (!same(p, n)) { db.pool[i] = n; follow(p, n, now.id); }
 }
 function tidy() {
   if (!db) return;
@@ -279,7 +292,7 @@ $('form').addEventListener('submit', async e => {
     if (diff) changed(); return;
   }
   if (isNew) db[list].push({ id: `${list}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...row, ...v });
-  else { const i = db[list].findIndex(x => x.id === row.id); if (i < 0) db[list].push({ ...row, ...v }); else { const old = db[list][i]; db[list][i] = { ...old, ...v }; if (list === 'pool') follow(old, db[list][i]); } }
+  else { const i = db[list].findIndex(x => x.id === row.id); if (i < 0) db[list].push({ ...row, ...v }); else { const old = db[list][i]; db[list][i] = { ...old, ...v }; if (list === 'pool') follow(old, db[list][i]); if (list === 'events') back(old, db[list][i]); } }
   if (list === 'events') day = v.day;
   close(); changed();
 });
