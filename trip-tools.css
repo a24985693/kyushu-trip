@@ -85,3 +85,8 @@ button.budget-badge:focus-visible{outline:2px solid var(--primary);outline-offse
 .item-memo{color:var(--text-muted);font-size:.8rem}
 #budget-detail{grid-column:1/-1;min-width:0;margin-bottom:0;scroll-margin-bottom:90px}
 @media (max-width:599px){.budget-grid [data-k=pre].budget-badge{order:1}.budget-grid [data-k=act].budget-badge{order:3}.budget-grid [data-k=gift].budget-badge{order:5}.budget-grid [data-k=all].budget-badge{order:7}.after-pre{order:2}.after-act{order:4}.after-gift{order:6}.after-all{order:8}}
+/* 伴手禮照片 */
+.souvenir-photo{flex:none;display:block;width:120px;height:120px;border-radius:var(--radius-sm);overflow:hidden;background:var(--bg-base)}
+.souvenir-photo[hidden]{display:none}
+.souvenir-photo img{display:block;width:100%;height:100%;object-fit:cover}
+@media (max-width:620px){.souvenir-photo{grid-column:1/-1}}
