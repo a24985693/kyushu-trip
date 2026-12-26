@@ -8,7 +8,7 @@ const CATS = { sightseeing: '📍 景點', food: '🍴 美食', shopping: '🛍�
 const AREAS = ['福岡', '久留米', '熊本', '福岡美食', '熊本美食', '其他'];
 const OLD = { '博多': '福岡', '天神・中洲': '福岡', '太宰府・柳川': '福岡', '糸島': '福岡', '北九州・門司港': '福岡', '由布院・別府': '其他' }; // 舊分類 → 新分類
 const SOUV = ['超商', '藥品', '美妝', '零食', '服飾', '其他'];
-let db, base = null, sha = null, dirty = false, saving = false, timer, tab = 'dashboard', day, area = 0, souv = '全部', detail = '', editing = null;
+let db, base = null, sha = null, dirty = false, saving = false, timer, tab = 'dashboard', day, area = 0, souv = SOUV[0], detail = '', editing = null;
 
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -234,8 +234,8 @@ function render() {
   <div class="checklist-layout"><div>${col('me', `📌 共通準備與${P.me}的項目`)}</div><div>${col('mate', `📌 共通準備與${P.mate}的項目`)}<div class="card sync-card"><h4 style="margin-bottom:8px">💾 資料備份</h4><p style="font-size:.85rem;margin-bottom:15px">資料存在六角學院課程 API，沒有歷史版本。建議偶爾按「匯出 JSON」備份。</p><div class="sync-buttons">${btn('export', '匯出 JSON')}${btn('import', '匯入 JSON')}</div></div></div></div>`;
 
   // 伴手禮
-  const gifts = db.souvenirs.filter(s => souv === '全部' || s.category === souv);
-  $('souvenirs').innerHTML = `<div class="card-header"><h3>🎁 必買伴手禮</h3>${btn('add', '＋ 新增', 'data-list="souvenirs"', 'btn btn-primary')}</div><div class="pool-filter-bar">${['全部', ...SOUV].map(c => `<button class="filter-chip ${c === souv ? 'active' : ''}" data-act="souv" data-c="${c}">${c}</button>`).join('')}</div><div class="souvenir-grid">${gifts.map(s => `<div class="souvenir-card"><div class="souvenir-owner-checks">${['me', 'mate'].map(p => `<button type="button" class="souvenir-person-check ${s[p] ? 'checked' : ''}" aria-pressed="${!!s[p]}" data-act="want" data-id="${esc(s.id)}" data-p="${p}"><span class="souvenir-person-box">${s[p] ? '✓' : ''}</span><span>${P[p]}</span></button>`).join('')}</div><div class="souvenir-content"><div class="souvenir-info"><div class="souvenir-name">${esc(s.name)} <span class="tag tag-city" style="font-size:.7rem">${esc(s.category)}</span></div>${s.shop ? `<div class="souvenir-shop">📍 ${esc(s.shop)}</div>` : ''}${s.notes ? `<div class="souvenir-notes">${esc(s.notes)}</div>` : ''}${url(s.photo) ? `<a class="btn-link" target="_blank" rel="noopener" href="${esc(s.photo)}">看照片</a>` : ''}</div>${+s.price ? `<div class="souvenir-price">¥${num(s.price)}</div>` : ''}<div class="souvenir-actions">${edit('souvenirs', s.id)}</div></div></div>`).join('') || '<div class="empty-state" style="grid-column:1/-1">還沒有伴手禮，按「新增」開始列。</div>'}</div>`;
+  const gifts = db.souvenirs.filter(s => (SOUV.includes(s.category) ? s.category : '其他') === souv);
+  $('souvenirs').innerHTML = `<div class="card-header"><h3>🎁 必買伴手禮</h3>${btn('add', '＋ 新增', 'data-list="souvenirs"', 'btn btn-primary')}</div><div class="pool-filter-bar">${SOUV.map(c => `<button class="filter-chip ${c === souv ? 'active' : ''}" data-act="souv" data-c="${c}">${c}</button>`).join('')}</div><div class="souvenir-grid">${gifts.map(s => `<div class="souvenir-card"><div class="souvenir-owner-checks">${['me', 'mate'].map(p => `<button type="button" class="souvenir-person-check ${s[p] ? 'checked' : ''}" aria-pressed="${!!s[p]}" data-act="want" data-id="${esc(s.id)}" data-p="${p}"><span class="souvenir-person-box">${s[p] ? '✓' : ''}</span><span>${P[p]}</span></button>`).join('')}</div><div class="souvenir-content"><div class="souvenir-info"><div class="souvenir-name">${esc(s.name)} <span class="tag tag-city" style="font-size:.7rem">${esc(s.category)}</span></div>${s.shop ? `<div class="souvenir-shop">📍 ${esc(s.shop)}</div>` : ''}${s.notes ? `<div class="souvenir-notes">${esc(s.notes)}</div>` : ''}${url(s.photo) ? `<a class="btn-link" target="_blank" rel="noopener" href="${esc(s.photo)}">看照片</a>` : ''}</div>${+s.price ? `<div class="souvenir-price">¥${num(s.price)}</div>` : ''}<div class="souvenir-actions">${edit('souvenirs', s.id)}</div></div></div>`).join('') || '<div class="empty-state" style="grid-column:1/-1">這個分類還沒有伴手禮，按「新增」開始列。</div>'}</div>`;
 
 }
 const clock = (dir, k) => /\d{1,2}:\d{2}/.exec(db.flights.find(f => f.dir === dir)?.[k])?.[0] || '時間待補';
@@ -271,7 +271,7 @@ function open(list, row, isNew) {
   $('modal').classList.add('open'); $('form').querySelector('input,select').focus();
 }
 const close = () => { $('modal').classList.remove('open'); editing = null; };
-const DEF = { events: () => ({ day, time: '', category: 'sightseeing', cost: 0, booked: '' }), pool: () => ({ area: areas()[area], category: 'sightseeing', cost: 0 }), checklist: b => ({ who: b.dataset.who, done: false }), hotels: () => { const H = [...db.hotels].sort((a, b) => a.checkIn.localeCompare(b.checkIn)), d = H.at(-1)?.checkOut || db.startDate; return { area: AREAS[0], checkIn: d, checkOut: d < db.endDate ? db.endDate : d, total: 0 }; }, souvenirs: () => ({ category: souv === '全部' ? '超商' : souv, price: 0, me: true, mate: false }) };
+const DEF = { events: () => ({ day, time: '', category: 'sightseeing', cost: 0, booked: '' }), pool: () => ({ area: areas()[area], category: 'sightseeing', cost: 0 }), checklist: b => ({ who: b.dataset.who, done: false }), hotels: () => { const H = [...db.hotels].sort((a, b) => a.checkIn.localeCompare(b.checkIn)), d = H.at(-1)?.checkOut || db.startDate; return { area: AREAS[0], checkIn: d, checkOut: d < db.endDate ? db.endDate : d, total: 0 }; }, souvenirs: () => ({ category: souv, price: 0, me: true, mate: false }) };
 $('form').addEventListener('submit', async e => {
   e.preventDefault(); const { list, row, isNew } = editing, v = Object.fromEntries(new FormData(e.target));
   if (list === 'login') {
@@ -294,6 +294,7 @@ $('form').addEventListener('submit', async e => {
   if (isNew) db[list].push({ id: `${list}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, ...row, ...v });
   else { const i = db[list].findIndex(x => x.id === row.id); if (i < 0) db[list].push({ ...row, ...v }); else { const old = db[list][i]; db[list][i] = { ...old, ...v }; if (list === 'pool') follow(old, db[list][i]); if (list === 'events') back(old, db[list][i]); } }
   if (list === 'events') day = v.day;
+  if (list === 'souvenirs') souv = v.category;
   close(); changed();
 });
 document.addEventListener('change', e => { const c = db?.checklist.find(x => x.id === e.target.dataset?.check); if (c) { c.done = e.target.checked; changed(); } });
