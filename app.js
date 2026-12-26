@@ -235,7 +235,7 @@ function render() {
 
   // 伴手禮
   const gifts = db.souvenirs.filter(s => (SOUV.includes(s.category) ? s.category : '其他') === souv);
-  $('souvenirs').innerHTML = `<div class="card-header"><h3>🎁 必買伴手禮</h3>${btn('add', '＋ 新增', 'data-list="souvenirs"', 'btn btn-primary')}</div><div class="pool-filter-bar">${SOUV.map(c => `<button class="filter-chip ${c === souv ? 'active' : ''}" data-act="souv" data-c="${c}">${c}</button>`).join('')}</div><div class="souvenir-grid">${gifts.map(s => `<div class="souvenir-card"><div class="souvenir-owner-checks">${['me', 'mate'].map(p => `<button type="button" class="souvenir-person-check ${s[p] ? 'checked' : ''}" aria-pressed="${!!s[p]}" data-act="want" data-id="${esc(s.id)}" data-p="${p}"><span class="souvenir-person-box">${s[p] ? '✓' : ''}</span><span>${P[p]}</span></button>`).join('')}</div><div class="souvenir-content"><div class="souvenir-info"><div class="souvenir-name">${esc(s.name)} <span class="tag tag-city" style="font-size:.7rem">${esc(s.category)}</span></div>${s.shop ? `<div class="souvenir-shop">📍 ${esc(s.shop)}</div>` : ''}${s.notes ? `<div class="souvenir-notes">${esc(s.notes)}</div>` : ''}</div>${+s.price ? `<div class="souvenir-price">¥${num(s.price)}</div>` : ''}<div class="souvenir-actions">${url(s.photo) ? `<a class="souvenir-photo" target="_blank" rel="noopener" href="${esc(s.photo)}" title="看照片" aria-label="看 ${esc(s.name)} 的照片"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></a>` : ''}${edit('souvenirs', s.id)}</div></div></div>`).join('') || '<div class="empty-state" style="grid-column:1/-1">這個分類還沒有伴手禮，按「新增」開始列。</div>'}</div>`;
+  $('souvenirs').innerHTML = `<div class="card-header"><h3>🎁 必買伴手禮</h3>${btn('add', '＋ 新增', 'data-list="souvenirs"', 'btn btn-primary')}</div><div class="pool-filter-bar">${SOUV.map(c => `<button class="filter-chip ${c === souv ? 'active' : ''}" data-act="souv" data-c="${c}">${c}</button>`).join('')}</div><div class="souvenir-grid">${gifts.map(s => `<div class="souvenir-card"><div class="souvenir-owner-checks">${['me', 'mate'].map(p => `<button type="button" class="souvenir-person-check ${s[p] ? 'checked' : ''}" aria-pressed="${!!s[p]}" data-act="want" data-id="${esc(s.id)}" data-p="${p}"><span class="souvenir-person-box">${s[p] ? '✓' : ''}</span><span>${P[p]}</span></button>`).join('')}</div><div class="souvenir-content"><div class="souvenir-info"><div class="souvenir-name">${esc(s.name)} <span class="tag tag-city" style="font-size:.7rem">${esc(s.category)}</span></div>${s.shop ? `<div class="souvenir-shop">📍 ${esc(s.shop)}</div>` : ''}${s.notes ? `<div class="souvenir-notes">${esc(s.notes)}</div>` : ''}</div>${+s.price ? `<div class="souvenir-price">¥${num(s.price)}</div>` : ''}<div class="souvenir-actions">${url(s.photo) ? `<button type="button" class="souvenir-photo" data-act="photo" data-id="${esc(s.id)}" title="看照片" aria-label="看 ${esc(s.name)} 的照片"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></button>` : ''}${edit('souvenirs', s.id)}</div></div></div>`).join('') || '<div class="empty-state" style="grid-column:1/-1">這個分類還沒有伴手禮，按「新增」開始列。</div>'}</div>`;
 
 }
 const clock = (dir, k) => /\d{1,2}:\d{2}/.exec(db.flights.find(f => f.dir === dir)?.[k])?.[0] || '時間待補';
@@ -304,6 +304,7 @@ let downOutside = false;
 document.addEventListener('pointerdown', e => { downOutside = e.target === $('modal'); });
 document.addEventListener('pointerup', e => { downOutside = downOutside && document.elementFromPoint(e.clientX, e.clientY) === $('modal'); });
 document.addEventListener('click', async e => {
+  if (e.target === $('photo-view')) return $('photo-view').close(); // 點照片外面也能關
   if (e.target === $('modal')) { if (downOutside) close(); return; }
   const b = e.target.closest('button'); if (!b) return;
   if (!db && !['login', 'logout', 'close', 'import', 'retry', 'blank'].includes(b.dataset.act) && b.type !== 'submit') return;
@@ -321,6 +322,13 @@ document.addEventListener('click', async e => {
   if (act === 'day') { const jump = tab !== 'itinerary'; day = b.dataset.day; tab = 'itinerary'; const x = document.querySelector('.days-sidebar')?.scrollLeft; render(); if (!jump) document.querySelector('.days-sidebar').scrollLeft = x; else scrollTo(0, 0); }
   if (act === 'area') { area = +b.dataset.i; render(); }
   if (act === 'detail') { detail = detail === b.dataset.k ? '' : b.dataset.k; render(); (detail ? $('budget-detail') : document.querySelector('.budget-grid')).scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  if (act === 'photo') {
+    const x = db.souvenirs.find(y => y.id === id), d = $('photo-view');
+    d.innerHTML = `<button type="button" class="photo-close" data-act="photo-close" aria-label="關閉">✕</button><img src="${esc(x.photo)}" alt="${esc(x.name)}"><p>${esc(x.name)}</p>`;
+    d.querySelector('img').onerror = e => { e.target.remove(); d.querySelector('p').textContent = '照片載入失敗，請檢查照片網址'; };
+    d.showModal();
+  }
+  if (act === 'photo-close') $('photo-view').close();
   if (act === 'souv') { souv = b.dataset.c; render(); }
   if (act === 'add') open(list, DEF[list](b), true);
   if (act === 'edit') open(list, db[list].find(x => x.id === id));
